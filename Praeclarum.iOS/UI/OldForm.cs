@@ -61,6 +61,7 @@ namespace Praeclarum.UI
 
 	public static partial class FormUI
 	{
+		[Obsolete ("UIActionSheet does not present under the UIScene lifecycle. Use DocumentAppDelegate.ShowActionSheet.")]
 		public static UIActionSheet ToActionSheet (this Form form)
 		{
 			var actions = form.OfType<FormAction> ().ToList ();
@@ -91,6 +92,7 @@ namespace Praeclarum.UI
 			return ActionSheet;
 		}
 
+		[Obsolete ("UIActionSheet does not present under the UIScene lifecycle. Use DocumentAppDelegate.ShowActionSheet.")]
 		public static UIActionSheet ToActionSheet (this PForm form)
 		{
 			var q = from s in form.Sections

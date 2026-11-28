@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using UIKit;
+using CoreGraphics;
 using Foundation;
 using Praeclarum.IO;
 using System.IO;
@@ -742,15 +743,18 @@ namespace Praeclarum.UI
 			}
 		}
 
-		public override void WillRotate (UIInterfaceOrientation toInterfaceOrientation, double duration)
+		public override void ViewWillTransitionToSize (CGSize toSize, IUIViewControllerTransitionCoordinator coordinator)
 		{
-			base.WillRotate (toInterfaceOrientation, duration);
+			base.ViewWillTransitionToSize (toSize, coordinator);
 
-			try {
-				docsView.UpdateLayout ();
-			} catch (Exception ex) {
-				Log.Error (ex);				
-			}
+			// Called on rotation and when an iPad window is resized
+			coordinator.AnimateAlongsideTransition (_ => {
+				try {
+					docsView.UpdateLayout ();
+				} catch (Exception ex) {
+					Log.Error (ex);
+				}
+			}, null);
 		}
 
 		protected virtual void UpdateToolbar (bool animated)
@@ -881,7 +885,7 @@ namespace Praeclarum.UI
 			var theme = DocumentAppDelegate.Shared.Theme;
 			NavigationController.NavigationBar.BarStyle = theme.NavigationBarStyle;
 			NavigationController.NavigationBar.BarTintColor = theme.NavigationBackgroundColor;
-			NavigationController.NavigationBar.TintColor = UIApplication.SharedApplication.KeyWindow.TintColor;
+			NavigationController.NavigationBar.TintColor = View.Window?.TintColor ?? View.TintColor;
 			NavigationController.NavigationBar.TitleTextAttributes = new UIStringAttributes {
 				ForegroundColor = theme.NavigationTextColor,
 			};

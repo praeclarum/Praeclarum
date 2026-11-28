@@ -58,7 +58,15 @@ namespace Praeclarum
 				return;
 
 #if __IOS__
-			var fromVC = UIKit.UIApplication.SharedApplication.Windows [0].RootViewController;
+			var fromVC = Praeclarum.UI.DocumentAppDelegate.Shared?.TopmostViewController;
+			if (fromVC == null)
+				return;
+			if (!MessageUI.MFMailComposeViewController.CanSendMail) {
+				var url = Foundation.NSUrl.FromString ("mailto:" + Uri.EscapeDataString (Address) + "?subject=" + Uri.EscapeDataString (Subject ?? ""));
+				if (url != null)
+					UIKit.UIApplication.SharedApplication.OpenUrl (url, new NSDictionary (), null);
+				return;
+			}
 			var c = new MessageUI.MFMailComposeViewController ();
 			c.Finished += (sender, e) => c.DismissViewController (true, null);
 			c.SetToRecipients (new [] { Address });

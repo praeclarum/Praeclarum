@@ -236,14 +236,10 @@ namespace Praeclarum.UI
 		public static async Task HandlePurchaseFailAsync (StoreKit.SKPaymentTransaction t)
 		{
 			try {
+				if (t.Error is NSError error && (int)error.Code == (int)StoreKit.SKError.PaymentCancelled)
+					return;
 				var m = t.Error != null ? t.Error.LocalizedDescription : "Unknown error";
-				var alert = UIAlertController.Create ("Purchase Failed", m, UIAlertControllerStyle.Alert);
-				alert.AddAction (UIAlertAction.Create ("OK", UIAlertActionStyle.Default, a => {}));
-				var vc = UIApplication.SharedApplication.KeyWindow.RootViewController;
-				while (vc.PresentedViewController != null) {
-					vc = vc.PresentedViewController;
-				}
-				vc.PresentViewController (alert, true, null);
+				DocumentAppDelegate.ShowAppAlert ("Purchase Failed", m);
 			} catch (Exception ex) {
 				Log.Error (ex);
 			}

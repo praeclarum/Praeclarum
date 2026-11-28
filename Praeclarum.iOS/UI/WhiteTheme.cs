@@ -110,8 +110,12 @@ namespace Praeclarum.UI
 				UITableViewHeaderFooterView.Appearance.BackgroundColor = GroupedTableBackgroundColor;
 			}
 
-			foreach (var w in UIApplication.SharedApplication.Windows) {
-				ApplyToVC (w.RootViewController, new HashSet<IntPtr> ());
+			foreach (var scene in UIApplication.SharedApplication.ConnectedScenes) {
+				if (scene is UIWindowScene ws) {
+					foreach (var w in ws.Windows) {
+						ApplyToVC (w.RootViewController, new HashSet<IntPtr> ());
+					}
+				}
 			}
 		}
 

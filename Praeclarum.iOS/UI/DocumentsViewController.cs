@@ -885,7 +885,7 @@ namespace Praeclarum.UI
 			var theme = DocumentAppDelegate.Shared.Theme;
 			NavigationController.NavigationBar.BarStyle = theme.NavigationBarStyle;
 			NavigationController.NavigationBar.BarTintColor = theme.NavigationBackgroundColor;
-			NavigationController.NavigationBar.TintColor = View.Window?.TintColor ?? View.TintColor;
+			NavigationController.NavigationBar.TintColor = DocumentAppDelegate.Shared.TintColor;
 			NavigationController.NavigationBar.TitleTextAttributes = new UIStringAttributes {
 				ForegroundColor = theme.NavigationTextColor,
 			};

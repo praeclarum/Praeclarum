@@ -90,14 +90,18 @@ namespace Praeclarum.App
 			return new DocumentReference (await fs.CreateFile (p, contents), dctor, isNew: true);
 		}
 
-		public async Task<DocumentReference> Duplicate (IFileSystem fs)
+		public Task<DocumentReference> Duplicate (IFileSystem fs)
+		{
+			return Duplicate (fs, Path.GetDirectoryName (File.Path));
+		}
+
+		public async Task<DocumentReference> Duplicate (IFileSystem fs, string directory)
 		{
 			var baseName = Name;
 			if (!baseName.EndsWith ("Copy", StringComparison.Ordinal)) {
 				baseName = baseName + " Copy";
 			}
 
-			var directory = Path.GetDirectoryName (File.Path);
 			LocalFileAccess local = null;
 			var contents = "";
 			try {

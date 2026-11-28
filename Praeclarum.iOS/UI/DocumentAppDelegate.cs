@@ -1264,14 +1264,57 @@ namespace Praeclarum.UI
 			}
 			else
 			{
-				await AddAndOpenDocRef(await DocumentReference.New(
-					directory,
+				var text = GetNewDocumentText ();
+				await CreateAndOpenDocRef (directory, dir => DocumentReference.New (
+					dir,
 					App.DocumentBaseName,
 					App.DefaultExtension,
 					ActiveFileSystem,
 					App.CreateDocument,
-					GetNewDocumentText()));
+					text));
 			}
+		}
+
+		/// <summary>
+		/// Creates a new document with <paramref name="create"/> in <paramref name="directory"/> and opens it.
+		/// If that folder can't be written to (for example the system managed Documents/Inbox folder),
+		/// the document is created in the top level folder instead and the user is told.
+		/// If that fails too, the user gets an error alert. Never throws.
+		/// </summary>
+		public async Task CreateAndOpenDocRef (string directory, Func<string, Task<DocumentReference>> create)
+		{
+			DocumentReference dr = null;
+			string fallbackMessage = null;
+			try {
+				try {
+					dr = await create (directory);
+				}
+				catch (Exception ex) when (!string.IsNullOrEmpty (directory)) {
+					Log.Error ("Failed to create document in " + directory, ex);
+					dr = await create ("");
+					fallbackMessage = $"The {App.DocumentBaseName.ToLowerInvariant ()} could not be created in “{Path.GetFileName (directory)}” so it was created in the top folder instead.";
+				}
+			}
+			catch (Exception ex) {
+				Log.Error ("Failed to create document", ex);
+				var message = ex is UnauthorizedAccessException ?
+					$"{AppName} does not have permission to save files here." :
+					ex.Message;
+				ShowAlert ("Unable to Create " + App.DocumentBaseName, message);
+				return;
+			}
+
+			try {
+				await AddAndOpenDocRef (dr);
+			}
+			catch (Exception ex) {
+				Log.Error ("Failed to open new document", ex);
+				ShowAlert ("Unable to Open " + App.DocumentBaseName, ex.Message);
+				return;
+			}
+
+			if (fallbackMessage != null)
+				ShowAlert ("Folder Is Read-only", fallbackMessage);
 		}
 
 #pragma warning disable 1998
@@ -1329,8 +1372,8 @@ namespace Praeclarum.UI
 				}
 			});
 
-			await AddAndOpenDocRef (await DocumentReference.New (
-				directory,
+			await CreateAndOpenDocRef (directory, dir => DocumentReference.New (
+				dir,
 				name,
 				App.DefaultExtension,
 				ActiveFileSystem,
@@ -1355,19 +1398,22 @@ namespace Praeclarum.UI
 			var form = new Form {
 				new FormAction (
 					"New " + App.DocumentBaseName,
-					async () => await AddAndOpenNewDocument ()),
+					SafeAsyncAction ("New " + App.DocumentBaseName, AddAndOpenNewDocument)),
 			};
 
 			if (ShowAddFromClipboard) {
 				form.Add (new FormAction (
 					"From Clipboard",
-					async () => await AddAndOpenDocRef (await DocumentReference.New (
-						directory,
-						App.DocumentBaseName,
-						App.DefaultExtension,
-						ActiveFileSystem,
-						App.CreateDocument,
-						GetNewDocumentText () + GetPasteboardText ()))));
+					SafeAsyncAction ("From Clipboard", () => {
+						var text = GetNewDocumentText () + GetPasteboardText ();
+						return CreateAndOpenDocRef (directory, dir => DocumentReference.New (
+							dir,
+							App.DocumentBaseName,
+							App.DefaultExtension,
+							ActiveFileSystem,
+							App.CreateDocument,
+							text));
+					})));
 			}
 
 			var odi = OpenedDocIndex;
@@ -1377,7 +1423,9 @@ namespace Praeclarum.UI
 			if (source != null) {
 				form.Add (new FormAction (
 					"Duplicate",
-					async () => await AddAndOpenDocRef (await source.Duplicate (ActiveFileSystem))));
+					SafeAsyncAction ("Duplicate", () => CreateAndOpenDocRef (
+						Path.GetDirectoryName (source.File.Path),
+						dir => source.Duplicate (ActiveFileSystem, dir)))));
 			}
 
 			if (folder && GetDirectoryDepth (directory) < ActiveFileSystem.MaxDirectoryDepth) {
@@ -1388,7 +1436,7 @@ namespace Praeclarum.UI
 
 			form.Add (new FormAction (
 					"Import...",
-					async () => await ImportAndOpenDocument (addButton)));
+					SafeAsyncAction ("Import", () => ImportAndOpenDocument (addButton))));
 
 			if (form.Count > 1) {
 				form.Title = "Add";
@@ -1545,7 +1593,11 @@ namespace Praeclarum.UI
 
 			if (dl.Directory != fileDir) {
 
-				await CreateDocListHierarchy (fileDir, true);
+				OpenedDocIndex = -1; // Make sure we don't clash indices
+
+				// Not animated: the editor is shown right after, and UIKit drops
+				// navigation stack changes made while a transition is running.
+				await CreateDocListHierarchy (fileDir, false);
 				dl = CurrentDocumentListController;
 
 			}
@@ -1787,8 +1839,8 @@ namespace Praeclarum.UI
 					await OpenDocument (newIndex, true);
 				}
 				else if (FileSystem.IsWritable) {
-					await AddAndOpenDocRef (await DocumentReference.New (
-						CurrentDocumentListController.Directory,
+					await CreateAndOpenDocRef (CurrentDocumentListController.Directory, dir => DocumentReference.New (
+						dir,
 						App.DocumentBaseName,
 						App.DefaultExtension,
 						ActiveFileSystem,
@@ -1935,6 +1987,38 @@ namespace Praeclarum.UI
 						(IUIAlertViewDelegate)null,
 						"OK");
 			v.Show ();
+		}
+
+		/// <summary>
+		/// Wraps an async UI action so that exceptions are logged and shown
+		/// to the user instead of crashing the app (FormAction takes an Action,
+		/// so async lambdas passed to it are async void).
+		/// </summary>
+		Action SafeAsyncAction (string name, Func<Task> action)
+		{
+			return async () => {
+				try {
+					await action ();
+				}
+				catch (Exception ex) {
+					Log.Error (name, ex);
+					ShowAlert (name + " Failed", ex.Message);
+				}
+			};
+		}
+
+		public void ShowAlert (string title, string message)
+		{
+			var presenter = window?.RootViewController;
+			while (presenter?.PresentedViewController is { IsBeingDismissed: false } presented)
+				presenter = presented;
+			if (presenter == null) {
+				Console.WriteLine ($"{title}: {message}");
+				return;
+			}
+			var alert = UIAlertController.Create (title, message, UIAlertControllerStyle.Alert);
+			alert.AddAction (UIAlertAction.Create ("OK", UIAlertActionStyle.Default, null));
+			presenter.PresentViewController (alert, true, null);
 		}
 
 #endregion

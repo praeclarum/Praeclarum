@@ -557,8 +557,6 @@ namespace Praeclarum.UI
 			presenter.PresentViewController (nc, true, null);
 		}
 
-		UIAlertView alert;
-
 		async Task Rename (DocumentReference docRef, string newName)
 		{
 			try {
@@ -579,8 +577,7 @@ namespace Praeclarum.UI
 					}
 				}
 				else {
-					alert = new UIAlertView ("Failed to Rename", "You may not have permission.", (IUIAlertViewDelegate)null, "OK");
-					alert.Show ();
+					DocumentAppDelegate.ShowAppAlert ("Failed to Rename", "You may not have permission.");
 				}
 
 //				AppDelegate.Shared.UpdateDocListName (docIndex);
@@ -785,12 +782,9 @@ namespace Praeclarum.UI
 
 		static void ShowSyncError ()
 		{
-			var alert = new UIAlertView (
-				"", 
-				"Syncing is taking more than " + (int)(SyncTimeout.TotalSeconds+0.5) + " seconds.",
-				(IUIAlertViewDelegate)null,
-				"OK");
-			alert.Show ();
+			DocumentAppDelegate.ShowAppAlert (
+				"",
+				"Syncing is taking more than " + (int)(SyncTimeout.TotalSeconds+0.5) + " seconds.");
 		}
 
 		void RefreshListTimes (NSTimer timer)
@@ -1014,8 +1008,7 @@ namespace Praeclarum.UI
 							DocumentAppDelegate.Shared.Settings.SetWorkingDirectory (FileSystem, Directory);
 						}
 						else {
-							var alert = new UIAlertView ("Rename Error", FileSystem.Id + " did not allow the folder to be renamed.", (IUIAlertViewDelegate)null, "OK");
-							alert.Show ();
+							DocumentAppDelegate.ShowAppAlert ("Rename Error", FileSystem.Id + " did not allow the folder to be renamed.");
 						}
 
 					} catch (Exception ex) {

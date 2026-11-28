@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using WebKit;
+using CoreGraphics;
 
 namespace Praeclarum.UI
 {
@@ -1177,8 +1178,6 @@ namespace Praeclarum.UI
 		{
 		}
 
-		UIAlertView openErrorAlert;
-
 		void ShowErrorAndExit (Exception exception)
 		{
 			try {
@@ -1188,16 +1187,14 @@ namespace Praeclarum.UI
 				while (ex.InnerException != null)
 					ex = ex.InnerException;
 
-				openErrorAlert = new UIAlertView ("Cannot Open", ex.Message, (IUIAlertViewDelegate)null, "OK");
-				openErrorAlert.Clicked += async (sender, e) => {
+				ShowAlert ("Cannot Open", ex.Message, async () => {
 					try {
 						await CloseOpenedDoc ();
 					}
 					catch (Exception ex2) {
 						Log.Error (ex2);
 					}
-				};
-				openErrorAlert.Show ();
+				});
 
 			}
 			catch (Exception exx) {
@@ -1440,10 +1437,12 @@ namespace Praeclarum.UI
 
 			if (form.Count > 1) {
 				form.Title = "Add";
-				form.Add (new FormAction ("Cancel"));
 
-				ActionSheet = form.ToActionSheet ();
-				ActionSheet.ShowFrom (addButton, true);
+				var actions = form.OfType<FormAction> ()
+					.Select (a => (a.Title, UIAlertActionStyle.Default, (Action)a.Execute))
+					.Append (("Cancel", UIAlertActionStyle.Cancel, (Action)null))
+					.ToArray ();
+				ShowActionSheet (form.Title, addButton, actions);
 			}
 			else {
 				((FormAction)form[0]).Execute ();
@@ -1526,11 +1525,7 @@ namespace Praeclarum.UI
 						docListNav.PushViewController (CreateDirectoryViewController (path), false);
 					}
 					else {
-						new UIAlertView (
-							"Error",
-							FileSystem.Id + " failed to create the folder.",
-							(IUIAlertViewDelegate)null,
-							"OK").Show ();
+						ShowAlert ("Error", FileSystem.Id + " failed to create the folder.");
 					}
 
 				}
@@ -1701,27 +1696,13 @@ namespace Praeclarum.UI
 			//
 			// Ask if we should Dup
 			//
-			var tcs = new TaskCompletionSource<int> ();
+			var tcs = new TaskCompletionSource<bool> ();
 
-			ActionSheet = new UIActionSheet ();
-			var msg = "Duplicate " + DescribeFiles (files);
-			ActionSheet.AddButton (msg);
-			ActionSheet.AddButton ("Cancel");
-			ActionSheet.CancelButtonIndex = 1;
-			ActionSheet.Clicked += (ss, se) => {
-				try {
-					tcs.SetResult ((int)se.ButtonIndex);
-				}
-				catch (Exception ex) {
-					Log.Error (ex);
-				}
-			};
+			ShowActionSheet (null, duplicateButton,
+				("Duplicate " + DescribeFiles (files), UIAlertActionStyle.Default, () => tcs.TrySetResult (true)),
+				("Cancel", UIAlertActionStyle.Cancel, () => tcs.TrySetResult (false)));
 
-			ActionSheet.ShowFrom (duplicateButton, true);
-
-			var button = await tcs.Task;
-
-			if (button != 0)
+			if (!await tcs.Task)
 				return false;
 
 			//
@@ -1766,27 +1747,13 @@ namespace Praeclarum.UI
 			//
 			// Ask if we should delete
 			//
-			var tcs = new TaskCompletionSource<int> ();
+			var tcs = new TaskCompletionSource<bool> ();
 
-			ActionSheet = new UIActionSheet ();
-			ActionSheet.AddButton ("Delete " + DescribeFiles (files));
-			ActionSheet.AddButton ("Cancel");
-			ActionSheet.DestructiveButtonIndex = 0;
-			ActionSheet.CancelButtonIndex = 1;
-			ActionSheet.Clicked += (ss, se) => {
-				try {
-					tcs.SetResult ((int)se.ButtonIndex);
-				}
-				catch (Exception ex) {
-					Log.Error (ex);
-				}
-			};
+			ShowActionSheet (null, deleteButton,
+				("Delete " + DescribeFiles (files), UIAlertActionStyle.Destructive, () => tcs.TrySetResult (true)),
+				("Cancel", UIAlertActionStyle.Cancel, () => tcs.TrySetResult (false)));
 
-			ActionSheet.ShowFrom (deleteButton, true);
-
-			var button = await tcs.Task;
-
-			if (button != 0)
+			if (!await tcs.Task)
 				return false;
 
 			//
@@ -1814,20 +1781,12 @@ namespace Praeclarum.UI
 
 			var docRef = Docs[docIndex];
 
-			ActionSheet = new UIActionSheet ();
-			ActionSheet.AddButton ("Delete " + App.DocumentBaseName);
-			ActionSheet.AddButton ("Cancel");
-			ActionSheet.DestructiveButtonIndex = 0;
-			ActionSheet.CancelButtonIndex = 1;
+			ShowActionSheet (null, deleteButton,
+				("Delete " + App.DocumentBaseName, UIAlertActionStyle.Destructive, DeleteIt),
+				("Cancel", UIAlertActionStyle.Cancel, null));
 
-			ActionSheet.Clicked += async (ss, se) => {
-#if NET6_0_OR_GREATER
-				if (se.ButtonIndex != (nint)0)
-					return;
-#else
-				if (se.ButtonIndex != 0)
-					return;
-#endif
+			async void DeleteIt ()
+			{
 				if (docIndex >= 0) {
 					await CloseOpenedDoc (reloadThumbnail: false);
 				}
@@ -1847,9 +1806,7 @@ namespace Praeclarum.UI
 						App.CreateDocument
 					));
 				}
-			};
-
-			ActionSheet.ShowFrom (deleteButton, true);
+			}
 		}
 
 		async Task DuplicateFile (IFile file)
@@ -1878,11 +1835,9 @@ namespace Praeclarum.UI
 						Console.WriteLine ("DELETE {0}", path);
 					}
 					else {
-						var alert = new UIAlertView (
-									   "Unable to Delete",
-									   "An error occured while trying to delete. If the problem persists, try restarting " + App.Name + ".",
-									   (IUIAlertViewDelegate)null, "OK");
-						alert.Show ();
+						ShowAlert (
+							"Unable to Delete",
+							"An error occurred while trying to delete. If the problem persists, try restarting " + App.Name + ".");
 					}
 
 				}
@@ -1908,15 +1863,97 @@ namespace Praeclarum.UI
 			CurrentDocumentListController.UpdateDocument (docIndex);
 		}
 
-		public UIActionSheet ActionSheet { get; set; }
+		/// <summary>
+		/// The action sheet currently on screen (or being presented), if any.
+		/// </summary>
+		public UIAlertController ActionSheet { get; private set; }
+		Action actionSheetCancel;
 		public UIPopoverController Popover { get; set; }
+
+		/// <summary>
+		/// The view controller at the top of the scene window's presentation stack.
+		/// </summary>
+		public UIViewController TopmostViewController {
+			get {
+				var vc = window?.RootViewController;
+				while (vc?.PresentedViewController is UIViewController pvc && !pvc.IsBeingDismissed) {
+					vc = pvc;
+				}
+				return vc;
+			}
+		}
+
+		/// <summary>
+		/// Shows an action sheet anchored to a bar button item (as a popover on iPad).
+		/// The action with style Cancel is also run if the sheet is dismissed by
+		/// DismissSheetsAndPopovers.
+		/// </summary>
+		public void ShowActionSheet (string title, UIBarButtonItem anchor, params (string Title, UIAlertActionStyle Style, Action Action)[] actions)
+		{
+			var presenter = TopmostViewController;
+			if (presenter == null) {
+				Log.Error ("No view controller to present the action sheet from");
+				return;
+			}
+
+			var sheet = UIAlertController.Create (string.IsNullOrEmpty (title) ? null : title, null, UIAlertControllerStyle.ActionSheet);
+
+			void Finish (Action action)
+			{
+				if (ActionSheet == sheet) {
+					ActionSheet = null;
+					actionSheetCancel = null;
+				}
+				if (action == null)
+					return;
+				// Run after the sheet is gone so the action can present its own UI
+				NSOperationQueue.MainQueue.AddOperation (() => {
+					try {
+						action ();
+					}
+					catch (Exception ex) {
+						Log.Error (ex);
+					}
+				});
+			}
+
+			Action cancel = null;
+			foreach (var a in actions) {
+				var action = a.Action;
+				if (a.Style == UIAlertActionStyle.Cancel)
+					cancel = action;
+				sheet.AddAction (UIAlertAction.Create (a.Title, a.Style, _ => Finish (action)));
+			}
+
+			if (sheet.PopoverPresentationController is UIPopoverPresentationController popover) {
+				if (anchor != null) {
+					popover.BarButtonItem = anchor;
+				}
+				else {
+					var view = presenter.View;
+					popover.SourceView = view;
+					popover.SourceRect = new CGRect (view.Bounds.GetMidX (), view.Bounds.GetMidY (), 0, 0);
+					popover.PermittedArrowDirections = 0;
+				}
+			}
+
+			ActionSheet = sheet;
+			actionSheetCancel = () => Finish (cancel);
+			presenter.PresentViewController (sheet, true, null);
+		}
 
 		public bool DismissSheetsAndPopovers (bool animated = true)
 		{
 			var r = false;
-			if (ActionSheet != null && ActionSheet.Visible) {
-				ActionSheet.DismissWithClickedButtonIndex (ActionSheet.CancelButtonIndex, animated);
-				r = true;
+			if (ActionSheet is UIAlertController sheet) {
+				var cancel = actionSheetCancel;
+				ActionSheet = null;
+				actionSheetCancel = null;
+				if (sheet.PresentingViewController != null && !sheet.IsBeingDismissed) {
+					sheet.DismissViewController (animated, null);
+					r = true;
+				}
+				cancel?.Invoke ();
 			}
 			if (Popover != null && Popover.PopoverVisible) {
 				Popover.Dismiss (animated);
@@ -1981,12 +2018,7 @@ namespace Praeclarum.UI
 		public static void Alert (string title, Exception ex)
 		{
 			Console.WriteLine (ex);
-			var v = new UIAlertView (
-						title,
-						ex.Message,
-						(IUIAlertViewDelegate)null,
-						"OK");
-			v.Show ();
+			ShowAppAlert (title, ex.Message);
 		}
 
 		/// <summary>
@@ -2007,18 +2039,50 @@ namespace Praeclarum.UI
 			};
 		}
 
-		public void ShowAlert (string title, string message)
+		/// <summary>
+		/// Shows an alert with an OK button from the topmost view controller.
+		/// <paramref name="onOk"/> runs when the user taps OK.
+		/// </summary>
+		public void ShowAlert (string title, string message, Action onOk = null)
 		{
-			var presenter = window?.RootViewController;
-			while (presenter?.PresentedViewController is { IsBeingDismissed: false } presented)
-				presenter = presented;
+			ShowChoiceAlert (title, message, ("OK", UIAlertActionStyle.Default, onOk));
+		}
+
+		/// <summary>
+		/// Shows an alert with the given buttons from the topmost view controller.
+		/// UIAlertView doesn't present under the UIScene lifecycle, so use this instead.
+		/// </summary>
+		public void ShowChoiceAlert (string title, string message, params (string Title, UIAlertActionStyle Style, Action Action)[] buttons)
+		{
+			var presenter = TopmostViewController;
 			if (presenter == null) {
-				Console.WriteLine ($"{title}: {message}");
+				Log.Error ($"No view controller to present alert from: {title}: {message}");
 				return;
 			}
-			var alert = UIAlertController.Create (title, message, UIAlertControllerStyle.Alert);
-			alert.AddAction (UIAlertAction.Create ("OK", UIAlertActionStyle.Default, null));
+			var alert = UIAlertController.Create (string.IsNullOrEmpty (title) ? null : title, message, UIAlertControllerStyle.Alert);
+			foreach (var b in buttons) {
+				var action = b.Action;
+				alert.AddAction (UIAlertAction.Create (b.Title, b.Style, _ => {
+					try {
+						action?.Invoke ();
+					}
+					catch (Exception ex) {
+						Log.Error (ex);
+					}
+				}));
+			}
 			presenter.PresentViewController (alert, true, null);
+		}
+
+		/// <summary>
+		/// Shows an alert from anywhere in the app (no-op logging if the app delegate isn't ready).
+		/// </summary>
+		public static void ShowAppAlert (string title, string message, Action onOk = null)
+		{
+			if (Shared is { } d)
+				d.ShowAlert (title, message, onOk);
+			else
+				Log.Error ($"{title}: {message}");
 		}
 
 #endregion

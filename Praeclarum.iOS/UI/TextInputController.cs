@@ -57,8 +57,6 @@ namespace Praeclarum.UI
 			Cancelled (this, EventArgs.Empty);
 		}
 
-		UIAlertView noAlert;
-
 		async void HandleDone (object sender, EventArgs e)
 		{
 			await ValidateAndNotify ();
@@ -81,8 +79,7 @@ namespace Praeclarum.UI
 				if (ValidateFunc != null) {
 					var error = await ValidateFunc (InputText);
 					if (error != null) {
-						noAlert = new UIAlertView ("", error, (IUIAlertViewDelegate)null, "OK");
-						noAlert.Show ();
+						DocumentAppDelegate.ShowAppAlert ("", error);
 						return false;
 					}
 				}

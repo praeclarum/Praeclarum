@@ -55,29 +55,17 @@ namespace Praeclarum.IO
 
 		public static async Task<bool> AskToUseCloud ()
 		{
-			var askCloudAlert = new UIAlertView (
-				"iCloud",
-				"Should documents be stored in iCloud and made available on all your devices?",
-				(IUIAlertViewDelegate)null,
-				"Local Only",
-				"Use iCloud");
-
 			var tcs = new TaskCompletionSource<bool> ();
 
-			askCloudAlert.Clicked += (s, e) => {
-				try {
-#if NET6_0_OR_GREATER
-					var useCloud = e.ButtonIndex == (nint)1;
-#else
-					var useCloud = e.ButtonIndex == 1;
-#endif
-					tcs.SetResult (useCloud);
-				} catch (Exception ex) {
-					Log.Error (ex);					
-				}
-			};
+			if (Praeclarum.UI.DocumentAppDelegate.Shared is not { } appDelegate) {
+				return false;
+			}
 
-			askCloudAlert.Show ();
+			appDelegate.ShowChoiceAlert (
+				"iCloud",
+				"Should documents be stored in iCloud and made available on all your devices?",
+				("Local Only", UIAlertActionStyle.Cancel, () => tcs.TrySetResult (false)),
+				("Use iCloud", UIAlertActionStyle.Default, () => tcs.TrySetResult (true)));
 
 			return await tcs.Task;
 		}
